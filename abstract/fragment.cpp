@@ -9,29 +9,31 @@
 
      Author:
              Ron Fox
-	     NSCL
-	     Michigan State University
-	     East Lansing, MI 48824-1321
+             NSCL
+             Michigan State University
+             East Lansing, MI 48824-1321
 */
 #include "fragment.h"
+
+#include <climits>
+#include <iostream>
+#include <list>
+#include <memory>
 #include <stdlib.h>
 #include <string.h>
-
-#include <list>
-#include <vector>
-#include "CMutex.h"
 #include <thread>
-#include <iostream>
-#include <memory>
+#include <vector>
+
+#include <CMutex.h>
 
 using namespace ufmt;
 namespace ufmt::EVB {
-bool debug=false;
-bool threadsafe=true;   // By default threadsafe.
+bool debug = false;
+bool threadsafe = true; // By default threadsafe.
 /**
  * The following data structures are used to re-use both fragment headers
  * (easy) and their bodies.  This is done because profiling showed that
- * 
+ *
  *  almost 50% of event builder time was spent in dynamic memory allocation
  *  Here's the idea:
  *    Allocation of fragment headers is done by first checking to see if the
@@ -40,23 +42,23 @@ bool threadsafe=true;   // By default threadsafe.
  *    When freed, a fragment header goes unconditionally back to the back of the
  *    fragmentHeaderPool.
  *
- *    Fragment bodies are a bit trickier as they are of variable size.  We therefore
- *    have several fragment body pools.  Each contains zero or more fixed length
- *    power of two fragments (e.g.  2, 4, 8, 16, 32... bytes).  The most significant
- *    set bit (+1) of the size of the requested block is used to select a pool.
- *    After that the algorithm is the same as for fragment header... but
+ *    Fragment bodies are a bit trickier as they are of variable size.  We
+ * therefore have several fragment body pools.  Each contains zero or more fixed
+ * length power of two fragments (e.g.  2, 4, 8, 16, 32... bytes).  The most
+ * significant set bit (+1) of the size of the requested block is used to select
+ * a pool. After that the algorithm is the same as for fragment header... but
  *    fixed sized blocks appropriate to the pool are used.
  *
  *    Similarly on free, the size of the block is used to determine the
  *    pool into which the block is returned.  The set of pools itself is
  *    resized as needed to ensure we have sufficient pools to satsify the
  *    memory request so far.
- */ 
-  
+ */
+
 // The pool below is for fragment headers:
 
 typedef std::vector<pFragment> FragmentHeaderPool;
-typedef std::vector<void*>     FragmentBodyPool;
+typedef std::vector<void *> FragmentBodyPool;
 
 FragmentHeaderPool fragmentHeaderPool;
 
@@ -65,22 +67,20 @@ FragmentHeaderPool fragmentHeaderPool;
 
 std::vector<FragmentBodyPool> fragmentBodyPools;
 
-CMutex poolProtector;             // So we're threadsafe.
+CMutex poolProtector; // So we're threadsafe.
 
 /**
  *  resetFragmentPool
  *     For testing purposes - frees all elements of the header and body pools:
  */
-void
-resetFragmentPool()
-{
-  while(!fragmentHeaderPool.empty()) {
+void resetFragmentPool() {
+  while (!fragmentHeaderPool.empty()) {
     free(fragmentHeaderPool.back());
     fragmentHeaderPool.pop_back();
   }
-  while(!fragmentBodyPools.empty()) {
-    FragmentBodyPool& pool(fragmentBodyPools.back());
-    while(!pool.empty()) {
+  while (!fragmentBodyPools.empty()) {
+    FragmentBodyPool &pool(fragmentBodyPools.back());
+    while (!pool.empty()) {
       free(pool.back());
       pool.pop_back();
     }
@@ -88,32 +88,55 @@ resetFragmentPool()
   }
 }
 
-/**
- * getPoolNumber
- *    Return the index of the pool in fragmentBodyPools that will have
- *    the smallest storage region at least as big as the size passed in.
- *
- * @param size   - Number of bytes needed.
- * @return unsigned - index into fragmentBodyPools
- * @note there's no assurance the indicated element exists.  Callers should use
- *       getPool to obtain a reference to the indexed pool as that will enlarge
- *       the vecstor of pools if needed.
- *       
- */
+/***************************************************************************
+*
+* ORIGINAL FUNCTION (ASC 12/16/26)
+*
+
+* getPoolNumber
+*    Return the index of the pool in fragmentBodyPools that will have
+*    the smallest storage region at least as big as the size passed in.
+*
+* @param size   - Number of bytes needed.
+* @return unsigned - index into fragmentBodyPools
+* @note there's no assurance the indicated element exists.  Callers should use
+*       getPool to obtain a reference to the indexed pool as that will enlarge
+*       the vector of pools if needed.
+*
+
 static unsigned
 getPoolNumber(unsigned size)
 {
   // Yeah, this is O(n) for number of bits but it's not dependent on the
-  // size of unsigned.  so we don't  use one of the O(log n) confusing algorithms.
-  
-  unsigned n = 0;               
+  // size of unsigned.  so we don't  use one of the O(log n) confusing
+algorithms.
+
+  unsigned n = 0;
   while (size) {
     size = size >> 1;
     n++;                   // This gives one bigger.
   }
-  
+
   return n;
 }
+*/
+
+/**
+ * getPoolNumber
+ *    Return the index of the pool in fragmentBodyPools that will have
+ *    the smallest storage region at least as big as the size passed in.
+ * @param size Number of bytes needed.
+ * @return unsigned Index into fragmentBodyPools
+ * @note There's no assurance the indicated element exists. Callers should use
+ *       getPool to obtain a reference to the indexed pool as that will enlarge
+ *       the vector of pools if needed.
+ */
+static unsigned getPoolNumber(unsigned size) {
+  if (size == 0)
+    return 0; // __builtin_clz(0) is undefined
+  return sizeof(size) * CHAR_BIT - __builtin_clz(size);
+}
+
 /**
  * getPool
  *    Given a pool number returns a reference to the pool -- even if we
@@ -122,24 +145,21 @@ getPoolNumber(unsigned size)
  * @param unsigned poolNo - pool number
  * @return FragmentBodyPool& - reference to the appropriate pool number.
  */
-static FragmentBodyPool&
-getPool(unsigned poolNo)
-{
-    
-   static std::vector<void*> emptyList;           // Used to expand the pools. 
+static FragmentBodyPool &getPool(unsigned poolNo) {
 
-    while (poolNo >= fragmentBodyPools.size()) {
-      
-      fragmentBodyPools.push_back(emptyList);
-    }
-    try {
-      return fragmentBodyPools.at(poolNo);
-    }
-    catch (...) {
-      std::cerr << "getPool - no fragmentBody Pool for " << poolNo << std::endl;
-      std::cerr.flush();
-      throw;               // Likely crashes us.
-    }
+  static std::vector<void *> emptyList; // Used to expand the pools.
+
+  while (poolNo >= fragmentBodyPools.size()) {
+
+    fragmentBodyPools.push_back(emptyList);
+  }
+  try {
+    return fragmentBodyPools.at(poolNo);
+  } catch (...) {
+    std::cerr << "getPool - no fragmentBody Pool for " << poolNo << std::endl;
+    std::cerr.flush();
+    throw; // Likely crashes us.
+  }
 }
 /**
  * poolSize
@@ -148,19 +168,13 @@ getPool(unsigned poolNo)
  * @param poolNo - Pool number.
  * @return unsigned - number of bytes of blocks in each pool.
  */
-static unsigned
-poolSize(unsigned poolNo)
-{
-  return (1 << poolNo);
-}
+static unsigned poolSize(unsigned poolNo) { return (1 << poolNo); }
 /**
  * getFragmentDescription [static] - get a new fragment header
  *
  * @return pFragment
  */
-static pFragment
-getFragmentDescription()
-{
+static pFragment getFragmentDescription() {
   pFragment result(0);
   if (!fragmentHeaderPool.empty()) {
     result = fragmentHeaderPool.back();
@@ -173,11 +187,10 @@ getFragmentDescription()
 
 /**
  * freeFragmentDescription
- *    Releses a fragment description by putting it on the back of the fragmentHeaderPool
+ *    Releses a fragment description by putting it on the back of the
+ * fragmentHeaderPool
  */
-static void
-freeFragmentHeader(pFragment pHeader)
-{
+static void freeFragmentHeader(pFragment pHeader) {
   fragmentHeaderPool.push_back(pHeader);
 }
 
@@ -189,23 +202,25 @@ freeFragmentHeader(pFragment pHeader)
  * @return void* - note that the storage pointed to is _at least_ bytes bit.
  *                 could be larger.
  */
-static void*
-getFragmentBody(size_t bytes)
-{
-  void* result(nullptr);
-  
+static void *getFragmentBody(size_t bytes) {
+  void *result(nullptr);
+
   int poolNo = getPoolNumber(bytes);
-  FragmentBodyPool& pool(getPool(poolNo));          // Makes more pools if needed.
-  
+  FragmentBodyPool &pool(getPool(poolNo)); // Makes more pools if needed.
+
   if (pool.empty()) {
-    if (debug) std::cerr << std::this_thread::get_id() << " pool " << poolNo << " empty\n";
+    if (debug)
+      std::cerr << std::this_thread::get_id() << " pool " << poolNo
+                << " empty\n";
     result = malloc(poolSize(poolNo));
   } else {
-    if (debug) std::cerr << std::this_thread::get_id() << " Satsified body from pool\n";
+    if (debug)
+      std::cerr << std::this_thread::get_id() << " Satsified body from pool\n";
     result = pool.back();
     pool.pop_back();
   }
-  if (debug) std::cerr.flush();
+  if (debug)
+    std::cerr.flush();
   return result;
 }
 
@@ -216,29 +231,26 @@ getFragmentBody(size_t bytes)
  *
  * @param pFrag  - Fragment header pointer.
  */
-static void
-freeFragmentBody(pFragment pFrag)
-{
+static void freeFragmentBody(pFragment pFrag) {
   unsigned poolNo = getPoolNumber(pFrag->s_header.s_size);
-  FragmentBodyPool& pool(getPool(poolNo));
+  FragmentBodyPool &pool(getPool(poolNo));
   pool.push_back(pFrag->s_pBody);
 }
 /**
- * Free a fragment.  The assumption is that  both the header and the body 
+ * Free a fragment.  The assumption is that  both the header and the body
  * are dynamically allocated.
  *
  * @param p - pointer to the fragment.
  */
 
 extern "C" {
-void freeFragment(pFragment p) 
-{
+void freeFragment(pFragment p) {
   std::unique_ptr<CriticalSection> l;
-  if (threadsafe) l.reset(new CriticalSection(poolProtector));
+  if (threadsafe)
+    l.reset(new CriticalSection(poolProtector));
   freeFragmentBody(p);
   p->s_pBody = 0;
   freeFragmentHeader(p);
-
 }
 }
 /**
@@ -253,10 +265,10 @@ void freeFragment(pFragment p)
  *  TODO: malloc failure handling.
  */
 extern "C" {
-pFragment allocateFragment(const FragmentHeader* pHeader)
-{
+pFragment allocateFragment(const FragmentHeader *pHeader) {
   std::unique_ptr<CriticalSection> l;
-  if (threadsafe) l.reset(new CriticalSection(poolProtector));
+  if (threadsafe)
+    l.reset(new CriticalSection(poolProtector));
   pFragment p = getFragmentDescription();
   memcpy(&(p->s_header), pHeader, sizeof(FragmentHeader));
 
@@ -266,7 +278,7 @@ pFragment allocateFragment(const FragmentHeader* pHeader)
 }
 }
 /**
- * Create a new dynamically allocated fragment from 
+ * Create a new dynamically allocated fragment from
  * the parameters that go in the header. The body is
  * allocated but nothing put in it.
  *
@@ -275,22 +287,19 @@ pFragment allocateFragment(const FragmentHeader* pHeader)
  * @param size      - The size of the fragment body.
  */
 extern "C" {
-pFragment newFragment(uint64_t timestamp, uint32_t sourceId, uint32_t size)
-{
+pFragment newFragment(uint64_t timestamp, uint32_t sourceId, uint32_t size) {
   FragmentHeader h = {timestamp, sourceId, size, BARRIER_NOTBARRIER};
   return allocateFragment(&h);
 }
 }
 /**
- * Determine the total number of bytes needed to flatten a fragment chain out into
- * memory (e.g. a message payload).
+ * Determine the total number of bytes needed to flatten a fragment chain out
+ * into memory (e.g. a message payload).
  *
  * @param p - pointer to the fragment chain.
  */
-extern"C" {
-size_t
-fragmentChainLength(pFragmentChain p)
-{
+extern "C" {
+size_t fragmentChainLength(pFragmentChain p) {
   size_t result = 0;
   while (p) {
     result += sizeof(FragmentHeader) + p->s_pFragment->s_header.s_size;
@@ -300,5 +309,4 @@ fragmentChainLength(pFragmentChain p)
   return result;
 }
 }
-}
-
+} // namespace ufmt::EVB
