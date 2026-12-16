@@ -89,44 +89,11 @@ void resetFragmentPool() {
   }
 }
 
-/***************************************************************************
-*
-* ORIGINAL FUNCTION (ASC 12/16/26)
-*
-
-* getPoolNumber
-*    Return the index of the pool in fragmentBodyPools that will have
-*    the smallest storage region at least as big as the size passed in.
-*
-* @param size   - Number of bytes needed.
-* @return unsigned - index into fragmentBodyPools
-* @note there's no assurance the indicated element exists.  Callers should use
-*       getPool to obtain a reference to the indexed pool as that will enlarge
-*       the vector of pools if needed.
-*
-
-static unsigned
-getPoolNumber(unsigned size)
-{
-  // Yeah, this is O(n) for number of bits but it's not dependent on the
-  // size of unsigned.  so we don't  use one of the O(log n) confusing
-algorithms.
-
-  unsigned n = 0;
-  while (size) {
-    size = size >> 1;
-    n++;                   // This gives one bigger.
-  }
-
-  return n;
-}
-*/
-
 /**
  * getPoolNumber
  *    Return the index of the pool in fragmentBodyPools that will have the
  *    smallest storage region at least as big as the size passed in. We will
- *    use __builtin_clz to do quickly find the most significant set bit.
+ *    use __builtin_clz to quickly find the most significant set bit.
  *    The pool number is then the number of bits in an unsigned minus the
  *    number of leading zeros.
  * @param size Number of bytes needed.
