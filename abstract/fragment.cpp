@@ -24,7 +24,7 @@
 #include <thread>
 #include <vector>
 
-#include <CMutex.h>
+#include "CMutex.h"
 
 using namespace ufmt;
 namespace ufmt::EVB {
@@ -124,8 +124,11 @@ algorithms.
 
 /**
  * getPoolNumber
- *    Return the index of the pool in fragmentBodyPools that will have
- *    the smallest storage region at least as big as the size passed in.
+ *    Return the index of the pool in fragmentBodyPools that will have the
+ *    smallest storage region at least as big as the size passed in. We will
+ *    use __builtin_clz to do quickly find the most significant set bit.
+ *    The pool number is then the number of bits in an unsigned minus the
+ *    number of leading zeros.
  * @param size Number of bytes needed.
  * @return unsigned Index into fragmentBodyPools
  * @note There's no assurance the indicated element exists. Callers should use
