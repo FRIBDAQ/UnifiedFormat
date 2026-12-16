@@ -30,6 +30,7 @@ using namespace ufmt;
 namespace ufmt::EVB {
 bool debug = false;
 bool threadsafe = true; // By default threadsafe.
+
 /**
  * The following data structures are used to re-use both fragment headers
  * (easy) and their bodies.  This is done because profiling showed that
